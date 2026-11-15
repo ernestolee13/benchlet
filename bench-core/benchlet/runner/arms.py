@@ -24,7 +24,11 @@ ARMS = {
     "ds-high":  {"model": "deepseek/deepseek-v4.1-flash",  "provider": "digitalocean", "in_per_m": 0.30,   "family": "DeepSeek", "mode": "logprob"},
     "gemma":    {"model": "google/gemma-4-31b-it",         "provider": "coreweave",    "in_per_m": 0.09,   "family": "Gemma",    "mode": "logprob"},
     "nemotron": {"model": "nvidia/nemotron-3.5-lightning", "provider": "coreweave",    "in_per_m": 0.06,   "family": "NVIDIA",   "mode": "logprob"},
-    "jev":      {"model": "typesafe/jev-1.13",             "provider": "openrouter",   "in_per_m": 0.042,  "family": "Jev",      "mode": "typed"},
+    # 기본 Jev 는 1.14 (2026-11-15 전환. 32개 벤치에서 1.13 대비 +1.3pp, docs/TEST_PLAN_261020.md 5절). 옛 판은 jev13.
+    # jev14 는 전환 전 결과 파일의 팔 키와 호환용 별칭이다(jev 와 같은 모델).
+    "jev":      {"model": "typesafe/jev-1.14",             "provider": "openrouter",   "in_per_m": 0.042,  "family": "Jev",      "mode": "typed"},
+    "jev14":    {"model": "typesafe/jev-1.14",             "provider": "openrouter",   "in_per_m": 0.042,  "family": "Jev",      "mode": "typed"},
+    "jev13":    {"model": "typesafe/jev-1.13",             "provider": "openrouter",   "in_per_m": 0.042,  "family": "Jev",      "mode": "typed"},
     # OpenAI Decisions API (gpt-6-luna, 2026-10 공개 베타). OpenRouter 의 같은 decisions 엔드포인트가 같은 요청·응답 모양으로 중계한다. 입력만 과금
     "luna":     {"model": "openai/gpt-6-luna-decisions",   "provider": "openrouter",   "in_per_m": 0.10,   "family": "OpenAI",   "mode": "typed"},
 }

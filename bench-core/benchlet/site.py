@@ -194,7 +194,7 @@ def _en_page(data: dict) -> str:
         {"@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": "What is a judgment mini-benchmark?", "acceptedAnswer": {"@type": "Answer", "text": "40 to 100 binary or multiple-choice items pulled from a decision point in your own code: approval gates, rule checks, routers, tool-call gates, grounding checks. It asks for a judgment, not for knowledge."}},
             {"@type": "Question", "name": "Do I need to run models to publish?", "acceptedAnswer": {"@type": "Answer", "text": "No. Publish without a key and the registry runs a few example models once. To run yourself, any OpenAI-compatible endpoint that returns first-token logprobs works."}},
-            {"@type": "Question", "name": "Which models are used?", "acceptedAnswer": {"@type": "Answer", "text": "None are fixed. Cheap-input frontier models, 20 to 30B models and Jev-like judgment models all work. The gallery currently shows results from glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash and jev-1.13, plus source leaderboard scores on distilled seeds."}}]}]}
+            {"@type": "Question", "name": "Which models are used?", "acceptedAnswer": {"@type": "Answer", "text": "None are fixed. Cheap-input frontier models, 20 to 30B models and Jev-like judgment models all work. The gallery currently shows results from glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash and jev-1.13/1.14, plus source leaderboard scores on distilled seeds."}}]}]}
     ver = "".join([*([f'<meta name="google-site-verification" content="{_esc(SITE_CFG["google_site_verification"])}">\n'] if SITE_CFG.get("google_site_verification") else []),
                    *([f'<meta name="naver-site-verification" content="{_esc(SITE_CFG["naver_site_verification"])}">\n'] if SITE_CFG.get("naver_site_verification") else [])])
     head = (ver + f'<title>benchlet | judgment mini-benchmarks from your own data</title>\n<meta name="description" content="{_esc(EN_META)}">\n'
@@ -214,7 +214,7 @@ def _en_page(data: dict) -> str:
 claude plugin install benchlet</pre></div>
 <div class="step"><span class="n">2</span><h3>Ask</h3><p>The skill reads your project, proposes decision points, builds the items and reviews them.</p><pre>/minibench-author build my own bench
 for this project</pre></div>
-<div class="step"><span class="n">3</span><h3>Publish and compare</h3><p>It goes to your own GitHub repo. To run it yourself you need one logprob endpoint and one key. Examples: glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash, jev-1.13. Cheap frontier models, 20 to 30B models and Jev-like judgment models are all fine.</p><pre>benchlet publish --bench my-norm --github
+<div class="step"><span class="n">3</span><h3>Publish and compare</h3><p>It goes to your own GitHub repo. To run it yourself you need one logprob endpoint and one key. Examples: glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash, jev-1.14. Cheap frontier models, 20 to 30B models and Jev-like judgment models are all fine.</p><pre>benchlet publish --bench my-norm --github
 benchlet run --bench my-norm --arms glm,qwen,jev</pre></div></div></section>
 {f'<section class="sec"><h2>One worked example: which model fits an approval-summary gate</h2><div class="example"><div><p class="sub">{ex["n"]} items from a news approval queue asking whether a summary sentence violates the editorial norms. Same items, same template, four models.</p><div class="bars">{bars}</div><p class="sub">Reading it: Jev and DeepSeek fit this decision; the two cheapest models sit near 60% and should not be used here. When a new model ships, rerun the same bench. Gaps under 15 points cannot be resolved with 100 items.</p><p><a class="btn" href="/#b-{_esc(ex["name"])}">Bench detail</a> <a class="btn" href="/#recommend">Which model per task type</a></p></div><div class="flowimg"><img src="img/muse-flow.png" alt="Four stations on a conveyor: reading code, a review stamp, publishing, comparing models" width="1920" height="1280"></div></div></section>' if ex else ''}
 <section class="sec"><h2>Browse, borrow, publish</h2><ol class="journey">
@@ -606,7 +606,7 @@ function home() {
 claude plugin install benchlet</pre></div>
       <div class="step"><span class="n">2</span><h3>이렇게 시킨다</h3><p>스킬이 프로젝트를 읽어 판정 지점 후보를 찾고, 고르면 항목을 만들고 검수한다. 구체적인 판정(「승인 큐의 규범 위반」)을 말해도 된다.</p><pre>/minibench-author 이 프로젝트 기준으로
 나만의 벤치 만들어 줘</pre></div>
-      <div class="step"><span class="n">3</span><h3>올리고 비교한다</h3><p>내 GitHub 리포로 올라간다. 직접 돌리려면 로그프롭을 주는 엔드포인트 하나와 키 하나. 예시는 glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash, jev-1.13 이고, 입력이 싼 프런티어 모델이나 20~30B 급 모델, Jev 류 판단 전용 모델이면 어떤 것이든 좋다.</p><pre>benchlet publish --bench my-norm --github
+      <div class="step"><span class="n">3</span><h3>올리고 비교한다</h3><p>내 GitHub 리포로 올라간다. 직접 돌리려면 로그프롭을 주는 엔드포인트 하나와 키 하나. 예시는 glm-4.7-flash, qwen3.8-27b, deepseek-v4-flash, jev-1.14 이고, 입력이 싼 프런티어 모델이나 20~30B 급 모델, Jev 류 판단 전용 모델이면 어떤 것이든 좋다.</p><pre>benchlet publish --bench my-norm --github
 benchlet run --bench my-norm --arms glm,qwen,jev</pre></div>
     </div></section>
   ${ex ? `<section class="sec"><h2>예시 한 흐름: 승인 요약 게이트에는 어느 모델이 맞나</h2>

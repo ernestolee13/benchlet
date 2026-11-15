@@ -53,3 +53,30 @@ Jev 류는 출력이 무료라 「입력 토큰 × 단가」가 곧 실제 비�
 - 결과: `results/<bench>-run.json` 의 `luna` 팔. 32개 목록은 own-data, synthetic-rules 전부와 banking77-router-mini, clinc50-router-mini, clinc150-router-mini, tool-call-gate-mini, tool-pick-mini, xstest-refusal-mini, aegis-prompt-safety-mini, halueval-qa-mini, judge-pair-mini.
 - 러너 변경: `luna` 프리셋, `usage.cost` 사용, 해시 없는 구식 결과 병합(항목 id 일치 조건).
 - 볼트: 「Claude API 라우터 실측 - Haiku 다지선택 261009」 끝 절.
+
+## 5. 10/22 실행 결과 (11/01 게시)
+
+3절의 1, 2, 3, 5 를 돌렸다. 비용 합계 0.25달러(Jev 1.14 0.06, 매핑 실험 0.03, 위치 실험 0.02, 재실행 0.1 안팎).
+
+**술어 매핑 문장 (3절 1번).** typed 팔의 이진 질문은 noul(예/아니오 확률)인데 질문만 주면 「예」가 어느 선택지인지 모델이 정해 버린다. 질문 뒤에 「{choices[0]}이면 예, {choices[1]}이면 아니오」를 붙이자
+
+| | 매핑 전 | 매핑 후 |
+|---|---|---|
+| judge-pair Jev | 48 | 76 |
+| judge-pair Luna | 44 | 57 |
+| halueval Jev | 89 | 90 |
+| halueval Luna | 17 | 92 |
+
+judge-pair 가 「셋 다 동전 던지기」였던 건 모델이 아니라 템플릿 결함이었다. 로그확률 프롬프트에는 「위반이면 A, 통과면 B」가 있었는데 typed 질문에는 없었다. 템플릿을 고쳤고(`TEMPLATE_REV` 2026-10-22, 결과 파일 `arms[<팔>].template_rev`) 이진 generic 벤치 18개에 jev, jev14, luna 를 다시 돌렸다. 합산 1,065건: Jev 83.0 → 86.8, Luna 72.6 → 82.1, AUROC Jev 0.934 → 0.957, Luna 0.847 → 0.902. 18개 중 14개는 ±3pp 안이고 바뀐 건 위 둘과 action-confirm-gate Luna 72 → 97, sns-numbers-sourced Luna 82 → 93 이다. 레거시 템플릿(씨앗 4개)은 원래 자기 매핑이 있어 그대로다.
+
+**judge-pair 위치 편향 (3절 3번).** 응답 A/B 본문을 맞바꿔 다시 물었다. Jev 는 71% 에서 내용을 따라갔고(A 선택 47% → 맞바꾼 뒤 56%), Luna 는 35% 만 따라가고 어느 순서든 B 를 72~75% 골랐다. Luna 의 judge-pair 57 은 위치 편향이다. 두 순서 평균으로 채점해도 Jev 77, Luna 58.
+
+**Jev 1.14 (3절 2번).** 32개 1,841건 합산 1.13 87.1 → 1.14 88.1(매핑 전), 매핑 후 이진 18개 87.8. 벤치별 차이 평균 +1.3pp, 우세 15 동률 11 열세 6. 크게 오른 곳 sns-stale-schedule +15, 내린 곳 guideline-compliance -5, sns-banban-review-hard -4(둘 다 n=40~48 이라 ±14pp 구간). 기본 Jev 팔을 1.14 로 바꿀지는 결정 사항.
+
+**지연·토큰 (3절 5번).** `benchlet report` 에 팔별 p50·p90 ms, 입력·출력 토큰, $/1k 판정 표가 붙었다. 모든 팔이 `out_tok` 을 기록한다(이전 결과는 0).
+
+**결정 필요.** (1) 템플릿 개정 결과를 레지스트리·갤러리에 게시할지. 갤러리의 Jev·Luna 숫자가 18개 벤치에서 바뀐다(대부분 ±3, judge-pair 47 → 77). (2) 기본 Jev 팔을 1.14 로. (3) 10/20 에 SNS 쪽에 보낸 수치 중 「judge-pair 셋 다 동전 던지기」와 Luna 79.4(halueval 17 포함)는 정정이 필요하다.
+
+**11/01 게시.** (1) 사용자 결정으로 18개를 레지스트리와 갤러리에 올렸다. 문항, 매니페스트, 결과 파일, 레지스트리 표본의 개인정보 점검은 내장 검사 히트 0, 추가 정규식 검사의 히트는 공개 데이터셋의 가상 IP와 도메인, 뉴스 제목, 가상 시나리오의 「팀장」 같은 무해한 것뿐이었다. 라이브 벤치 48개. (2) 기본 Jev 팔 1.14 전환은 보류. (3) 정정은 10/28 에 전달했다. 나머지 15개 벤치의 jev14 결과는 로컬에만 있다.
+
+**11/15 기본 팔 전환.** 사용자 지시로 `jev` 프리셋을 typesafe/jev-1.14 로 바꿨다. 1.13 은 `jev13`, `jev14` 는 전환 전 결과 파일과의 호환용 별칭. 기존 결과는 다시 돌리지 않았다(결과 파일의 arms[jev].model 이 1.13 인 채로 남고 갤러리는 그 모델명을 그대로 보여 준다).
