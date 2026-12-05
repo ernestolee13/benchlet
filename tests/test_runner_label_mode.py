@@ -140,3 +140,14 @@ def test_luna_preset_is_typed_and_decisions_cost_comes_from_usage():
     import pytest
     with pytest.raises(ValueError):
         merge_results(old, dict(new, items=[{"id": "y-9", "arms": {}}]))
+
+
+def test_anthropic_variants_and_letter_parse():
+    from benchlet.runner.arms import resolve_arms
+    from benchlet.runner.client import parse_letter_line
+    arms = resolve_arms(["anthropic:claude-haiku-5-5:think", "anthropic:claude-haiku-5-5:text", "anthropic:claude-haiku-5-5"])
+    assert [a["variant"] for a in arms] == ["think", "text", None]
+    assert all(a["model"] == "claude-haiku-5-5" for a in arms)
+    assert parse_letter_line("B") == "B" and parse_letter_line("**A**.") == "A"
+    assert parse_letter_line("Answer: B") == "B" and parse_letter_line("답: C") == "C"
+    assert parse_letter_line("A is wrong because B") is None and parse_letter_line("") is None

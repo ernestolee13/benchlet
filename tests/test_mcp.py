@@ -46,7 +46,8 @@ def test_initialize_and_list(server):
 def test_validate_review_plan_models(server):
     out, err = call(server, 3, "bench_validate", {"bench_id": "sns-stale-schedule"})
     assert not err and out["ok"] and out["n"] == 48
-    out, err = call(server, 4, "bench_review", {"bench_id": "guideline-compliance", "checks": [2, 5, 10]})
+    # 기대값은 2026-09-30 의 4팔 실행 기준이라 그 결과 파일을 고정한다(뒤에 합쳐진 팔이 플래그 수를 바꾼다)
+    out, err = call(server, 4, "bench_review", {"bench_id": "guideline-compliance", "checks": [2, 5, 10], "results": "results/guide-run.json"})
     assert not err and out["checks_run"] == [2, 5, 10] and out["flags"].get("strong", 0) >= 2
     out, err = call(server, 5, "bench_review_queue", {"bench_id": "guideline-compliance", "limit": 3})
     assert not err and len(out["flags"]) == 3

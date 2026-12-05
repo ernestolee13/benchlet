@@ -37,8 +37,15 @@ def build_report(bench: Bench, res: RunResults) -> dict:
     if bench.type == "binary":
         surf = best_surface_feature([by_id[i]["input"] for i in res.by_item], [1 if by_id[i]["target"] == 0 else 0 for i in res.by_item])
     excluded = {a: (sum(1 for h, _, _ in rows if h is None)) for a, rows in preds.items()}
+    costs = {}
+    for arm, st in (res.arm_stats or {}).items():
+        ms = sorted(st["ms"])
+        q = lambda f: ms[min(len(ms) - 1, int(f * len(ms)))] if ms else None
+        costs[arm] = {"p50_ms": q(0.5), "p90_ms": q(0.9), "in_tok": round(st["in_tok"] / st["n"]) if st["n"] else 0,
+                      "out_tok": round(st["out_tok"] / st["n"]) if st["n"] else 0,
+                      "cost_per_1k": st["cost"] / st["n"] * 1000 if st["n"] else 0.0}
     return {"bench": bench.name, "n": n, "summary": summary, "per_class": per_class, "pairwise": pair,
-            "surface": surf, "min_gap_pp": round(min_detectable_gap(n) * 100), "excluded": excluded}
+            "surface": surf, "min_gap_pp": round(min_detectable_gap(n) * 100), "excluded": excluded, "costs": costs}
 
 
 def render_report(rep: dict) -> str:
@@ -54,6 +61,11 @@ def render_report(rep: dict) -> str:
     for c in sorted(rep["per_class"]):
         row = rep["per_class"][c]
         L.append(f"| {c} | " + " | ".join(f"{row[a][0]}/{row[a][1]}" if a in row else "-" for a in rep["summary"]) + " |")
+    if rep.get("costs"):
+        L += ["", "비용·지연 (항목당. 비용은 입력·출력 토큰과 캐시를 실측 usage 로 센 값, typed 팔은 엔드포인트가 준 usage.cost)", "",
+              "| 팔 | p50 ms | p90 ms | 입력 토큰 | 출력 토큰 | $/1k 판정 |", "|---|---|---|---|---|---|"]
+        for arm, c in rep["costs"].items():
+            L.append(f"| {arm} | {c['p50_ms'] if c['p50_ms'] is not None else '-'} | {c['p90_ms'] if c['p90_ms'] is not None else '-'} | {c['in_tok']} | {c['out_tok']} | {c['cost_per_1k']:.3f} |")
     if rep["pairwise"]:
         L += ["", "쌍 비교 (McNemar 정확검정)", "", "| 쌍 | 앞만 맞음 | 뒤만 맞음 | p |", "|---|---|---|---|"]
         for k, v in rep["pairwise"].items():

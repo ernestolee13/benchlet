@@ -14,6 +14,7 @@ class RunResults:
     arms: list
     by_item: dict = field(default_factory=dict)   # id → {arm: {pred, p_pos, hit, err}}
     meta: dict = field(default_factory=dict)
+    arm_stats: dict = field(default_factory=dict)  # arm → {ms: [...], in_tok, out_tok, cost, n}
 
     def families(self) -> dict:
         fam = {}
@@ -25,7 +26,9 @@ class RunResults:
 def find_results(bench_name: str, root: Path, explicit: str | None = None) -> Path | None:
     if explicit:
         p = Path(explicit)
-        return p if p.exists() else None
+        if not p.is_absolute() and not p.exists():
+            p = root / explicit                      # MCP 서버는 cwd 가 리포가 아닐 수 있다. 상대 경로는 리포 기준으로도 찾는다
+        return p.resolve() if p.exists() else None   # 절대 경로로 돌려줘야 뒤의 relative_to(root) 가 선다
     short = {"editorial-norm": "norm", "route-selection": "route", "derivation-check": "deriv",
              "option-fit": "fit", "guideline-compliance": "guide"}
     for cand in [root / "results" / f"{bench_name}-run.json",
@@ -75,5 +78,10 @@ def load_results(path: Path, items: list) -> RunResults:
             pred, p_pos, err = _pred_for(a, it)
             d[arm] = {"pred": pred, "p_pos": p_pos, "err": err,
                       "hit": None if pred is None else int(pred == it["target"])}
+            st = rr.arm_stats.setdefault(arm, {"ms": [], "in_tok": 0, "out_tok": 0, "cost": 0.0, "n": 0})
+            st["n"] += 1; st["in_tok"] += int(a.get("in_tok") or 0); st["out_tok"] += int(a.get("out_tok") or 0)
+            st["cost"] += float(a.get("cost") or 0)
+            if a.get("ms") is not None:
+                st["ms"].append(int(a["ms"]))
         rr.by_item[rec["id"]] = d
     return rr

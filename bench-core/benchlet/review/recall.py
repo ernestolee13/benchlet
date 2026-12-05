@@ -18,6 +18,8 @@ from ..schema import load_bench, validate_bench
 from .checks import run_checks
 from .results import load_results, find_results
 
+LEGACY_SHORT = {"editorial-norm": "norm", "route-selection": "route", "derivation-check": "deriv", "option-fit": "fit", "guideline-compliance": "guide"}
+
 FIX = "tests/fixtures"
 
 
@@ -29,7 +31,9 @@ def _results_for(root: Path, bench, fixture_stem: str | None = None):
     if fixture_stem:
         p = root / FIX / f"{fixture_stem}-run.json"
         return load_results(p, bench.items) if p.exists() else None
-    p = find_results(bench.name, root)
+    # 소급 재현률 표(docs/REVIEW_RECALL.md)는 2026-09-30 의 4팔 실행에 대한 것이다. 그 뒤 같은 벤치에 팔이 더 합쳐져도 표는 그 실행에 고정한다
+    legacy = root / "results" / f"{LEGACY_SHORT.get(bench.name, '')}-run.json"
+    p = legacy if bench.name in LEGACY_SHORT and legacy.exists() else find_results(bench.name, root)
     return load_results(p, bench.items) if p else None
 
 

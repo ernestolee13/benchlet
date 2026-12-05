@@ -9,6 +9,9 @@ import random
 
 from .client import LETTERS
 
+# 템플릿 개정일. 결과 파일에 남겨 어느 프롬프트로 돌렸는지 구분한다. 2026-10-22: typed 이진 질문에 예/아니오 매핑 문장 추가
+TEMPLATE_REV = "2026-10-22"
+
 
 def shuffled_order(item: dict, template: str) -> list:
     """다지 선택지 제시 순서. generic 은 항목 id 시드로 결정론적 셔플, legacy 는 파일 순서(이미 셔플돼 있다)."""
@@ -41,9 +44,16 @@ def generic_label(item: dict) -> tuple:
 
 
 def generic_jev(item: dict) -> tuple:
-    """(state, questions, answer_key)"""
+    """(state, questions, answer_key)
+
+    이진은 noul(예/아니오 확률)로 묻는다. 질문만 주면 「예」가 어느 선택지인지 모델이 정해 버려서
+    judge-pair(응답 A/B) 가 동전 던지기였고, halueval 처럼 질문 끝 절이 음성이면 Luna 가 술어를 거꾸로 읽었다
+    (2026-10-22 실측: 매핑 문장을 붙이자 Jev judge-pair 48→76, Luna halueval 17→92). 로그확률 프롬프트의
+    「{c0}이면 A, {c1}이면 B」와 같은 역할이다."""
     if item["type"] == "binary":
-        return item["input"], {"q": {"type": "noul", "instructions": item["question"]}}, "q"
+        c0, c1 = item["choices"]
+        instr = f"{item['question']} 「{c0}」이면 예(true), 「{c1}」이면 아니오(false)다."
+        return item["input"], {"q": {"type": "noul", "instructions": instr}}, "q"
     return item["input"], {"q": {"type": "choice", "instructions": item["question"],
                                  "criteria": {o: o for o in item["choices"]}}}, "q"
 
