@@ -441,7 +441,10 @@ def publish_bundle(root: Path, b, visibility: str = "sample", owner: str = OWNER
         man["result_summary"] = {a: {"acc": s["acc"], "ci95": s["ci95"], "auroc": s["auroc"], "brier": s["brier"], "n": s["ok"],
                                      "prob_source": (raw.get("arms") or {}).get(a, {}).get("prob_source", "typed" if a == "jev" else "logprob"),
                                      "model": (raw.get("arms") or {}).get(a, {}).get("model", ARMS.get(a, {}).get("model", a)),
-                                     "source_badge": "author-run"} for a, s in rep["summary"].items()}
+                                     "source_badge": "author-run",
+                                     # 천장 참조 팔(생각 허용)은 「첫 토큰 판정, 추론 없음」 비교 밖이라 조건을 따로 적는다. 갤러리는 이 표시로 순위표에서 뺀다
+                                     **({"condition": "ceiling", "variant": "think"} if (raw.get("arms") or {}).get(a, {}).get("variant") == "think" else {})}
+                                 for a, s in rep["summary"].items()}
     else:
         man["results"] = "pending"
     revq = root / "results" / "review" / f"{b.name}.json"

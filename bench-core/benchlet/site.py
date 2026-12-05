@@ -183,8 +183,8 @@ def _en_page(data: dict) -> str:
     rows = []
     if ex:
         for a, st in sorted((ex.get("result_summary") or {}).items(), key=lambda kv: -(kv[1].get("acc") or 0)):
-            if st.get("acc") is not None:
-                meta = ((ex.get("experiment") or {}).get("arms") or {}).get(a) or ((ex.get("arms_meta") or {}).get(a) or {})
+            meta = ((ex.get("experiment") or {}).get("arms") or {}).get(a) or ((ex.get("arms_meta") or {}).get(a) or {})
+            if st.get("acc") is not None and st.get("condition") != "ceiling" and meta.get("variant") != "think":
                 rows.append((meta.get("model") or a, st["acc"]))
     bars = "".join(f'<span>{_esc(m)}</span><div class="bar"><i style="width:{round(acc*100)}%"></i></div><span>{acc*100:.1f}%</span>' for m, acc in rows)
     graph = {"@context": "https://schema.org", "@graph": [
@@ -528,6 +528,8 @@ footer.site{margin-top:48px;border-top:1px solid var(--line);padding-top:16px;co
 .flow{padding-left:20px;display:grid;gap:6px}.flow li{color:var(--muted)}.flow b{color:var(--fg)}
 .qpre{white-space:pre-wrap;margin:0}
 .chip.dom{background:transparent;border:1px solid var(--accent);color:var(--accent)}
+.chip.ceil{background:transparent;border:1px dashed var(--accent);color:var(--accent)}
+tr.ceil td{font-style:italic;opacity:.85}
 .kw{font-size:.8rem;color:var(--muted)}.kwc{font-family:var(--mono);font-size:.78rem;color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 </style>
@@ -546,7 +548,10 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const pct = x => x == null ? '-' : (x * 100).toFixed(1) + '%';
 const sig = b => [b.signature.goal, b.signature.answer || b.type, b.signature.unit, b.signature.language].filter(Boolean);
 const owner = h => D.owners[h] || { handle: h, name: h };
-function armRows(b) { return Object.entries(b.result_summary || {}).filter(([, s]) => s.acc != null).sort((a, c) => c[1].acc - a[1].acc); }
+// 천장 참조 팔(생각 허용, Haiku adaptive thinking): 「첫 토큰 판정, 추론 없음」 비교 밖이라 순위표·추천·카드 수에서 빼고 벤치 상세의 별도 표에만 보인다
+function isCeiling(b, a) { const m = ((b.experiment || {}).arms || {})[a] || (b.arms_meta || {})[a] || {}; const s = (b.result_summary || {})[a] || {}; return m.variant === 'think' || s.condition === 'ceiling'; }
+function armRows(b) { return Object.entries(b.result_summary || {}).filter(([a, s]) => s.acc != null && !isCeiling(b, a)).sort((a, c) => c[1].acc - a[1].acc); }
+function ceilingRows(b) { return Object.entries(b.result_summary || {}).filter(([a, s]) => s.acc != null && isCeiling(b, a)).sort((a, c) => c[1].acc - a[1].acc); }
 function ownerLine(b, withStar) {
   const o = owner(b.owner);
   const gh = o.github || (o.handle ? 'https://github.com/' + o.handle : null);
@@ -721,6 +726,9 @@ function detail(name) {
   ${rows.map(([a, s]) => { const m = armMeta(a); return `<tr><td>${esc(a)}</td><td><code>${esc(m.model || s.model || '')}</code></td><td>${esc(m.provider || '-')}</td><td>${esc(m.prob_source || s.prob_source || '')}</td><td class="num">${pct(s.acc)}</td><td class="num">${s.ci95 ? `[${(s.ci95[0] * 100).toFixed(0)}, ${(s.ci95[1] * 100).toFixed(0)}]` : '-'}</td><td class="num">${s.auroc == null ? 'N/A' : s.auroc.toFixed(2)}</td><td class="num">${s.brier == null ? 'N/A' : s.brier.toFixed(3)}</td><td class="num">${m.in_per_m ?? '-'}</td><td>${esc(s.source_badge || '')}</td></tr>`; }).join('')}
   </tbody></table></div>
   <p class="meta">n=${b.n} 에서 볼 수 있는 격차는 대략 ${Math.round(196 * Math.sqrt(Math.max(1, Math.round(b.n * 0.3))) / b.n)}pp 다. 그보다 작은 차이는 순위로 읽지 않는다. AUROC 가 높은데 정확도가 낮으면 임계를 옮기지 말고 질문을 고친다.</p>
+  ${ceilingRows(b).length ? `<h3>천장 참조 <span class="chip ceil">생각 허용</span></h3><p class="meta">위 표와 같은 조건이 아니다. 위 표는 첫 토큰 판정(추론 없음)이고, 이 표는 Haiku 5.5 adaptive thinking(effort medium, 답은 json_schema)으로 생각한 뒤 답한 결과다. 이 과제의 천장이 어디쯤인지 보는 참고값이라 순위표, 추천, 모델 수에 넣지 않는다.</p>
+  <div class="tbl"><table><thead><tr><th>이름</th><th>모델</th><th>조건</th><th class="num">정확도</th><th class="num">Wilson 95%</th><th>출처</th></tr></thead><tbody>
+  ${ceilingRows(b).map(([a, s]) => { const m = armMeta(a); return `<tr class="ceil"><td>${esc(a)}</td><td><code>${esc(m.model || s.model || '')}</code></td><td>adaptive thinking, effort ${esc(m.effort || 'medium')}, json_schema</td><td class="num">${pct(s.acc)}</td><td class="num">${s.ci95 ? `[${(s.ci95[0] * 100).toFixed(0)}, ${(s.ci95[1] * 100).toFixed(0)}]` : '-'}</td><td>${esc(s.source_badge === 'registry-run' ? '레지스트리 실행' : '작성자 실행')}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
   ${classes.length ? `<h3>클래스별 (맞음/n)</h3><div class="tbl"><table><thead><tr><th>클래스</th>${arms.map(a => `<th class="num">${esc(a)}</th>`).join('')}</tr></thead><tbody>
   ${classes.map(c => `<tr><td>${esc(c)}</td>${arms.map(a => { const v = (b.per_class[c] || {})[a]; return `<td class="num">${v ? v[0] + '/' + v[1] : '-'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
   <h2>어떻게 실험했나</h2>
@@ -730,7 +738,7 @@ function detail(name) {
     <dt>typed</dt><dd>${ex.protocol ? esc(ex.protocol.typed) : '-'}</dd><dt>라벨 질량</dt><dd>${ex.protocol ? esc(ex.protocol.label_mass) + '. ' + esc(ex.protocol.renormalize) : '-'}</dd>
     <dt>결정 규칙</dt><dd>${ex.protocol ? esc(ex.protocol.decision_rule) : '-'}</dd></dl>
   ${Object.keys(ex.arms || {}).length ? `<div class="tbl"><table><thead><tr><th>이름</th><th>모델</th><th>provider</th><th>패밀리</th><th>모드</th><th>엔드포인트</th><th>스모크</th></tr></thead><tbody>
-  ${Object.entries(ex.arms).map(([a, m]) => `<tr><td>${esc(a)}</td><td><code>${esc(m.model)}</code></td><td>${esc(m.provider || '-')}</td><td>${esc(m.family || '-')}</td><td>${esc(m.mode)} / ${esc(m.prob_source)}</td><td>${esc(m.base_url || '-')}</td><td>${m.smoke ? `${m.smoke.usable ? '사용 가능' : '못 씀'} · 편차 ${m.smoke.spread == null ? '-' : m.smoke.spread.toFixed(3)} · 확률값 ${m.smoke.distinct_p ?? '-'}종 · 5건 ${m.smoke.smoke_acc ?? '-'}` : '기록 없음'}</td></tr>`).join('')}</tbody></table></div>` : ''}`
+  ${Object.entries(ex.arms).map(([a, m]) => `<tr><td>${esc(a)}</td><td><code>${esc(m.model)}</code></td><td>${esc(m.provider || '-')}</td><td>${esc(m.family || '-')}</td><td>${esc(m.mode)} / ${esc(m.prob_source)}${m.variant === 'think' ? ' (천장 참조, 생각 허용)' : ''}</td><td>${esc(m.base_url || '-')}</td><td>${m.smoke ? `${m.smoke.usable ? '사용 가능' : '못 씀'} · 편차 ${m.smoke.spread == null ? '-' : m.smoke.spread.toFixed(3)} · 확률값 ${m.smoke.distinct_p ?? '-'}종 · 5건 ${m.smoke.smoke_acc ?? '-'}` : '기록 없음'}</td></tr>`).join('')}</tbody></table></div>` : ''}`
   : '<div class="note"><span class="chip pending">레지스트리 실행 대기</span> 결과가 아직 없다. 게시된 벤치는 레지스트리가 예시 모델 넷을 한 번 돌려 결과를 붙인다.</div>'}
   ${b.source_results ? `<h2>원천 리더보드 모델의 이 ${b.n}건 정확도 <span class="meta">참고</span></h2>
   <p class="meta">${esc(b.source_results.source)}. ${esc(b.source_results.note)} 모델 ${b.source_results.n_models}개 중 프런티어 계열 ${b.source_results.n_frontier}개. 「전체」는 원천 벤치 전체 항목에서의 정확도이고 「이 벤치」는 그중 여기 고른 항목만의 정확도다.</p>

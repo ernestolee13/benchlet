@@ -6,6 +6,8 @@ typed 팔(Jev)은 OpenRouter decisions 엔드포인트 하나뿐이라 프리셋
 from __future__ import annotations
 
 import json
+import os
+import re
 import math
 import time
 import urllib.error
@@ -15,6 +17,20 @@ from urllib.parse import urlparse
 LETTERS = "ABCDEFGHIJKLMN"
 # 선택지가 LETTERS 보다 많으면(라우터·의도 분류 77~150개) 글자 대신 라벨 이름을 답하게 한다 (mode=label, 확률 없음)
 LABEL_MAX_TOKENS = 48
+
+
+def parse_letter_line(text: str):
+    """첫 비어 있지 않은 줄이 글자 하나(장식 허용)이거나 「답: B」「Answer: B」 꼴이면 그 글자, 아니면 None."""
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        bare = line.strip("*()[]「」.: ")
+        if len(bare) == 1 and bare.upper() in LETTERS:
+            return bare.upper()
+        m = re.match(r"^(?:answer|답|정답)\s*[:：]?\s*\**([A-Za-z])\**[.)]?$", line, re.I)
+        return m.group(1).upper() if m else None
+    return None
 
 
 def match_label(text: str, labels: list) -> int | None:
@@ -91,11 +107,12 @@ class ChatClient:
     def logprob_choice(self, model: str, prompt: str, n_labels: int, in_per_m: float = 0.0) -> dict:
         resp, ms, err = self.chat(model, prompt, max_tokens=1, temperature=0, logprobs=True, top_logprobs=8)
         out = {"ms": ms, "err": err, "probs": None, "mass": None, "provider": None, "reasoning_tokens": None,
-               "in_tok": 0, "cost": 0.0, "has_logprobs": False, "raw_text": None}
+               "in_tok": 0, "out_tok": 0, "cost": 0.0, "has_logprobs": False, "raw_text": None}
         if err:
             return out
         u = resp.get("usage") or {}
         out["in_tok"] = u.get("prompt_tokens") or 0
+        out["out_tok"] = u.get("completion_tokens") or 0
         out["cost"] = out["in_tok"] / 1e6 * in_per_m
         out["provider"] = resp.get("provider")
         out["reasoning_tokens"] = ((u.get("completion_tokens_details") or {}).get("reasoning_tokens"))
@@ -111,11 +128,12 @@ class ChatClient:
     # ── 생성 팔: 로그확률이 없을 때 강등. 정확도만 ───────────────────────────
     def generate_choice(self, model: str, prompt: str, n_labels: int, in_per_m: float = 0.0) -> dict:
         resp, ms, err = self.chat(model, prompt, max_tokens=4, temperature=0)
-        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "cost": 0.0, "provider": None, "raw_text": None}
+        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "out_tok": 0, "cost": 0.0, "provider": None, "raw_text": None}
         if err:
             return out
         u = resp.get("usage") or {}
         out["in_tok"] = u.get("prompt_tokens") or 0
+        out["out_tok"] = u.get("completion_tokens") or 0
         out["cost"] = out["in_tok"] / 1e6 * in_per_m
         out["provider"] = resp.get("provider")
         text = (((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
@@ -131,12 +149,13 @@ class ChatClient:
     # ── 라벨 팔: 선택지가 많을 때 라벨 이름을 생성시킨다. 확률 없음 ──────────
     def label_choice(self, model: str, system: str, user: str, labels: list, in_per_m: float = 0.0) -> dict:
         resp, ms, err = self.chat(model, system + "\n\n" + user, max_tokens=LABEL_MAX_TOKENS, temperature=0)
-        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "cost": 0.0, "provider": None, "raw_text": None,
+        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "out_tok": 0, "cost": 0.0, "provider": None, "raw_text": None,
                "answer_format": "label-name"}
         if err:
             return out
         u = resp.get("usage") or {}
         out["in_tok"] = u.get("prompt_tokens") or 0
+        out["out_tok"] = u.get("completion_tokens") or 0
         out["cost"] = out["in_tok"] / 1e6 * in_per_m
         out["provider"] = resp.get("provider")
         text = (((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
@@ -149,11 +168,12 @@ class ChatClient:
     # ── typed 팔: OpenRouter decisions ────────────────────────────────────
     def decisions(self, url: str, model: str, state: str, questions: dict, in_per_m: float = 0.0):
         resp, ms, err = self._post(url, {"model": model, "state": state, "questions": questions})
-        out = {"ms": ms, "err": err, "in_tok": 0, "cost": 0.0, "model": None, "answers": {}}
+        out = {"ms": ms, "err": err, "in_tok": 0, "out_tok": 0, "cost": 0.0, "model": None, "answers": {}}
         if err:
             return out
         u = resp.get("usage") or {}
         out["in_tok"] = u.get("input_tokens") or u.get("prompt_tokens") or 0
+        out["out_tok"] = u.get("output_tokens") or u.get("completion_tokens") or 0
         # 엔드포인트가 usage.cost(USD) 를 주면 그 값을 쓴다(OpenRouter decisions). 없으면 입력 토큰 × 단가
         out["cost"] = float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else out["in_tok"] / 1e6 * in_per_m
         out["model"] = resp.get("model")
@@ -229,10 +249,17 @@ class AnthropicClient(ChatClient):
             time.sleep(self.RETRY_WAITS[min(attempt, len(self.RETRY_WAITS) - 1)])
         return None, int((time.time() - t0) * 1000), err
 
-    def _messages(self, body: dict):
+    @property
+    def variant(self):
+        return (self.extra_body or {}).get("variant")
+
+    def _messages(self, body: dict, think: bool = False):
         """thinking 을 끈다(Haiku 5.5 는 기본 켜짐이라 작은 max_tokens 에서 빈 응답이 온다, 2026-10-09 실측).
-        적응형 thinking 모델이 disabled 를 400 으로 거부하면 필드를 빼고 한 번 더 보낸다. temperature 는 보내지 않는다(신형이 거부)."""
-        b = dict(body); b.setdefault("thinking", {"type": "disabled"})
+        적응형 thinking 모델이 disabled 를 400 으로 거부하면 필드를 빼고 한 번 더 보낸다. temperature 는 보내지 않는다(신형이 거부).
+        think=True 면 thinking 필드를 보내지 않는다(기본 adaptive. disabled 와 budget_tokens 는 신형에서 400)."""
+        b = dict(body)
+        if not think:
+            b.setdefault("thinking", {"type": "disabled"})
         resp, ms, err = self._post(self.base_url + "/messages", b)
         if err and "HTTP 400" in err and "thinking" in b:
             b.pop("thinking", None)
@@ -260,7 +287,8 @@ class AnthropicClient(ChatClient):
         if err:
             return None, ms, err
         toks, cost = self._usage(resp, model)
-        return {"choices": [{"message": {"content": self._text(resp)}}], "usage": {"prompt_tokens": toks},
+        return {"choices": [{"message": {"content": self._text(resp)}}],
+                "usage": {"prompt_tokens": toks, "completion_tokens": (resp.get("usage") or {}).get("output_tokens") or 0},
                 "_cost": cost, "_stop": resp.get("stop_reason")}, ms, None
 
     def generate_choice(self, model: str, prompt: str, n_labels: int, in_per_m: float = 0.0) -> dict:
@@ -269,18 +297,31 @@ class AnthropicClient(ChatClient):
         letters = list(LETTERS[:n_labels])
         schema = {"type": "object", "properties": {"answer": {"type": "string", "enum": letters}},
                   "required": ["answer"], "additionalProperties": False}
-        body = {"model": model, "max_tokens": 1024, "messages": [{"role": "user", "content": prompt}],
-                "output_config": {"format": {"type": "json_schema", "schema": schema}}}
-        fmt = "json-schema-enum"
-        resp, ms, err = self._messages(body)
-        if err and "HTTP 400" in err and "output_config" in err:
-            body.pop("output_config"); fmt = "letter-text"
-            resp, ms2, err = self._messages(body); ms += ms2
-        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "cost": 0.0, "provider": "anthropic", "raw_text": None,
+        think = self.variant == "think"
+        if self.variant == "text":
+            # 절제 실험: 생각 끄고 스키마 없이 자유 글자. 한 글자 줄만 답으로 인정한다
+            body = {"model": model, "max_tokens": 64, "messages": [{"role": "user", "content": prompt}]}
+            fmt = "letter-text"
+        else:
+            body = {"model": model, "max_tokens": 4096 if think else 1024, "messages": [{"role": "user", "content": prompt}],
+                    "output_config": {"format": {"type": "json_schema", "schema": schema}}}
+            effort = os.environ.get("BENCHLET_THINK_EFFORT", "low")
+            if think:
+                # 천장 참조 팔: adaptive thinking(필드 생략) + effort(기본 low, BENCHLET_THINK_EFFORT). 생각 토큰은 출력에 들어가 out_tok 로 남는다
+                body["output_config"]["effort"] = effort
+            fmt = "json-schema-enum" + (f"+think:{effort}" if think else "")
+        resp, ms, err = self._messages(body, think=think)
+        if err and "HTTP 400" in err and "output_config" in err and "format" in body.get("output_config", {}):
+            body["output_config"].pop("format"); fmt = "letter-text" + ("+think" if think else "")
+            if not body["output_config"]:
+                body.pop("output_config")
+            resp, ms2, err = self._messages(body, think=think); ms += ms2
+        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "out_tok": 0, "cost": 0.0, "provider": "anthropic", "raw_text": None,
                "answer_format": fmt}
         if err:
             return out
         out["in_tok"], out["cost"] = self._usage(resp, model)
+        out["out_tok"] = (resp.get("usage") or {}).get("output_tokens") or 0
         text = self._text(resp).strip()
         out["raw_text"] = text[:24]
         ans = None
@@ -290,9 +331,8 @@ class AnthropicClient(ChatClient):
             except json.JSONDecodeError:
                 ans = None
         if ans is None:
-            # 자유 텍스트 폴백: 한 글자 답이거나 첫 줄의 첫 글자만 믿는다. 풀이 속 글자는 집지 않는다
-            first = text.split("\n", 1)[0].strip().strip("*()[]「」.: ")
-            ans = first.upper() if len(first) == 1 else None
+            # 자유 텍스트 폴백: 한 글자 줄, 또는 「답: B」「Answer: B」 꼴만 믿는다. 풀이 속 글자는 집지 않는다
+            ans = parse_letter_line(text)
         if ans in letters:
             out["pred_index"] = letters.index(ans)
         else:
@@ -304,21 +344,26 @@ class AnthropicClient(ChatClient):
         schema = {"type": "object", "properties": {"label": {"type": "string", "enum": list(labels)}},
                   "required": ["label"], "additionalProperties": False}
         # 적응형 thinking 이 켜진 모델(disabled 거부)은 생각 토큰이 예산을 먹는다. 200 이면 Sonnet 5.5 가 5건 중 1건 max_tokens 로 끊겼다
-        body = {"model": model, "max_tokens": 1024,
+        think = self.variant == "think"
+        body = {"model": model, "max_tokens": 4096 if think else 1024,
                 "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                 "messages": [{"role": "user", "content": user}],
                 "output_config": {"format": {"type": "json_schema", "schema": schema}}}
         fmt = "json-schema-enum"
-        resp, ms, err = self._messages(body)
+        if think:
+            effort = os.environ.get("BENCHLET_THINK_EFFORT", "low")
+            body["output_config"]["effort"] = effort; fmt += f"+think:{effort}"
+        resp, ms, err = self._messages(body, think=think)
         if err and "HTTP 400" in err and "output_config" in err:
             body.pop("output_config"); body["max_tokens"] = LABEL_MAX_TOKENS; fmt = "label-name"
-            resp, ms2, err = self._messages(body); ms += ms2
-        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "cost": 0.0, "provider": "anthropic",
+            resp, ms2, err = self._messages(body, think=think); ms += ms2
+        out = {"ms": ms, "err": err, "pred_index": None, "in_tok": 0, "out_tok": 0, "cost": 0.0, "provider": "anthropic",
                "raw_text": None, "answer_format": fmt}
         if err:
             return out
         out["in_tok"], out["cost"] = self._usage(resp, model)
         u = resp.get("usage") or {}
+        out["out_tok"] = u.get("output_tokens") or 0
         out["cache_read"] = u.get("cache_read_input_tokens") or 0
         text = self._text(resp).strip()
         out["raw_text"] = text[:60]

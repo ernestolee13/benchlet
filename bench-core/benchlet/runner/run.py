@@ -15,7 +15,7 @@ from ..config import read_env_key, OPENROUTER_DECISIONS_URL
 from ..schema.load import Bench
 from .arms import resolve_arms
 from .client import ChatClient, AnthropicClient, LETTERS
-from .templates import build, shuffled_order, generic_label
+from .templates import build, shuffled_order, generic_label, TEMPLATE_REV
 
 
 @dataclass
@@ -36,7 +36,7 @@ def make_client(arm: dict) -> ChatClient:
     if not arm.get("base_url"):
         sys.exit("BENCHLET_BASE_URL 이 없다 (custom: 팔)")
     if arm.get("preset") == "anthropic":
-        return AnthropicClient(arm["base_url"], key, {})
+        return AnthropicClient(arm["base_url"], key, {"variant": arm.get("variant")})
     return ChatClient(arm["base_url"], key, arm.get("extra_body") or {})
 
 
@@ -55,13 +55,13 @@ def call_arm(client: ChatClient, arm: dict, item: dict, template: str, mode: str
     if mode == "label":
         system, user = generic_label(item)
         r = client.label_choice(arm["model"], system, user, item["choices"], arm.get("in_per_m", 0))
-        return {"pred_index": r["pred_index"], "probs": None, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"],
+        return {"pred_index": r["pred_index"], "probs": None, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"], "out_tok": r.get("out_tok", 0),
                 "err": r["err"], "prob_source": "none", "provider": r.get("provider"), "order": None,
                 "raw_text": r.get("raw_text"), "answer_format": r.get("answer_format"), "cache_read": r.get("cache_read")}
     if mode == "typed":
         state, questions, key = jev_t(item)
         r = client.decisions(OPENROUTER_DECISIONS_URL, arm["model"], state, questions, arm.get("in_per_m", 0))
-        out = {"ms": r["ms"], "in_tok": r["in_tok"], "cost": r["cost"], "model": r.get("model"), "err": r["err"],
+        out = {"ms": r["ms"], "in_tok": r["in_tok"], "out_tok": r.get("out_tok", 0), "cost": r["cost"], "model": r.get("model"), "err": r["err"],
                "raw": r["answers"].get(key)}
         ans = r["answers"].get(key) or {}
         if item["type"] == "binary":
@@ -87,7 +87,7 @@ def call_arm(client: ChatClient, arm: dict, item: dict, template: str, mode: str
                 votes.append(1.0 if r2["pred_index"] == 1 else 0.0)
             p = sum(votes) / len(votes) if votes else None
             return {"p_violation": p, "ms": r1["ms"] + r2["ms"], "cost": r1["cost"] + r2["cost"],
-                    "in_tok": r1["in_tok"] + r2["in_tok"], "err": r1["err"] or r2["err"], "prob_source": "none",
+                    "in_tok": r1["in_tok"] + r2["in_tok"], "out_tok": (r1.get("out_tok") or 0) + (r2.get("out_tok") or 0), "err": r1["err"] or r2["err"], "prob_source": "none",
                     "provider": r1.get("provider"), "raw_text": [r1.get("raw_text"), r2.get("raw_text")],
                     "answer_format": r1.get("answer_format")}
         r1 = client.logprob_choice(arm["model"], binary_t(item, False), 2, arm.get("in_per_m", 0))
@@ -96,7 +96,7 @@ def call_arm(client: ChatClient, arm: dict, item: dict, template: str, mode: str
         if r1.get("probs") and r2.get("probs"):
             p = (r1["probs"][0] + r2["probs"][1]) / 2
         return {"p_violation": p, "ms": r1["ms"] + r2["ms"], "cost": r1["cost"] + r2["cost"],
-                "in_tok": r1["in_tok"] + r2["in_tok"], "err": r1["err"] or r2["err"],
+                "in_tok": r1["in_tok"] + r2["in_tok"], "out_tok": (r1.get("out_tok") or 0) + (r2.get("out_tok") or 0), "err": r1["err"] or r2["err"],
                 "mass": [r1.get("mass"), r2.get("mass")], "provider": r1.get("provider"),
                 "reasoning_tokens": [r1.get("reasoning_tokens"), r2.get("reasoning_tokens")]}
     order = shuffled_order(item, template)
@@ -104,7 +104,7 @@ def call_arm(client: ChatClient, arm: dict, item: dict, template: str, mode: str
     if mode == "generative":
         r = client.generate_choice(arm["model"], prompt, n, arm.get("in_per_m", 0))
         pred = order[r["pred_index"]] if r["pred_index"] is not None else None
-        return {"pred_index": pred, "probs": None, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"],
+        return {"pred_index": pred, "probs": None, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"], "out_tok": r.get("out_tok", 0),
                 "err": r["err"], "prob_source": "none", "provider": r.get("provider"), "order": order,
                 "raw_text": r.get("raw_text"), "answer_format": r.get("answer_format")}
     r = client.logprob_choice(arm["model"], prompt, n, arm.get("in_per_m", 0))
@@ -115,7 +115,7 @@ def call_arm(client: ChatClient, arm: dict, item: dict, template: str, mode: str
         for pos, orig in enumerate(order):
             probs[orig] = r["probs"][pos]
         pred = max(range(n), key=lambda i: probs[i])
-    return {"pred_index": pred, "probs": probs, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"],
+    return {"pred_index": pred, "probs": probs, "ms": r["ms"], "cost": r["cost"], "in_tok": r["in_tok"], "out_tok": r.get("out_tok", 0),
             "err": r["err"], "mass": r.get("mass"), "provider": r.get("provider"),
             "reasoning_tokens": r.get("reasoning_tokens"), "order": order}
 
@@ -184,13 +184,15 @@ def run_bench(bench: Bench, cfg: RunConfig) -> dict:
                 out[n - 1] = rec; tally(it, rec); show(n, it, rec)
     result = {
         "task": bench.name, "bench": f"{bench.name}@{bench.manifest.get('version', 1)}",
-        "items_sha256": bench.items_sha256, "template": bench.template,
+        "items_sha256": bench.items_sha256, "template": bench.template, "template_rev": TEMPLATE_REV,
         "date": dt.date.today().isoformat(),
         "arms": {a["key"]: {"model": a["model"], "provider": a.get("provider"), "family": a["family"],
                             "mode": mode_of(a),
                             "prob_source": {"logprob": "logprob", "typed": "typed", "generative": "none", "label": "none"}[mode_of(a)],
                             "base_url": clients[a["key"]].host, "in_per_m": a.get("in_per_m"),
-                            "smoke": (cfg.smoke or {}).get(a["key"]), "cache_warm": warm.get(a["key"])} for a in arms},
+                            "smoke": (cfg.smoke or {}).get(a["key"]), "cache_warm": warm.get(a["key"]),
+                            "variant": a.get("variant"),      # anthropic 팔: think(생각 허용, 천장 참조) / text(스키마 없는 절제) / None
+                            "template_rev": TEMPLATE_REV} for a in arms},
         "items": out, "agg": agg,
     }
     if cfg.out:
@@ -220,6 +222,7 @@ def merge_results(old: dict, new: dict) -> dict:
         merged.append(rec)
     out["items"] = merged
     out["items_sha256"] = old.get("items_sha256") or new.get("items_sha256")
+    out["template_rev"] = new.get("template_rev", old.get("template_rev"))   # 팔별 개정일은 arms[<팔>].template_rev 에 남는다
     out["date"] = new.get("date", old.get("date"))
     out.setdefault("merged_runs", []).append({"date": new.get("date"), "arms": sorted(arms)})
     return out

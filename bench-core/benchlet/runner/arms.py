@@ -74,9 +74,14 @@ def resolve_arms(specs: list) -> list:
         elif spec.startswith("anthropic:"):
             from .client import anthropic_price
             model = spec.split(":", 1)[1]
+            # anthropic:<model>:think  생각 허용(adaptive, effort low) + json_schema 글자. 천장 참조 팔(2026-12-05)
+            # anthropic:<model>:text   생각 끄고 스키마 없이 자유 글자(절제 실험). 기본은 생각 끄고 json_schema 글자
+            variant = None
+            if ":" in model and model.rsplit(":", 1)[1] in ("think", "text"):
+                model, variant = model.rsplit(":", 1)
             a = {"key": spec, "model": model, "provider": "anthropic", "family": "Anthropic", "mode": "generative",
                  "in_per_m": anthropic_price(model)[0], "preset": "anthropic", "base_url": ANTHROPIC_BASE_URL,
-                 "api_key_env": "ANTHROPIC_API_KEY", "extra_body": {}}
+                 "api_key_env": "ANTHROPIC_API_KEY", "extra_body": {"variant": variant}, "variant": variant}
             out.append(a); continue
         elif spec.startswith("custom:"):
             model = spec.split(":", 1)[1]
